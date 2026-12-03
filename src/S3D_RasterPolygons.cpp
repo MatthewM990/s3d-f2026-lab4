@@ -55,25 +55,64 @@ void S3D_DrawMesh(S3D_Renderer* renderer, const S3D_Mesh& mesh, S3D_UniformData 
 		vertex.screen = S3D_NDCToScreen(renderer, vertex.ndc);
 	}
 
-	//for (size_t i = 0; i < vertices.size(); i += 3)
-	//{
-	//	Vector3& ndc0 = vertices[i + 0].ndc;
-	//	Vector3& ndc1 = vertices[i + 1].ndc;
-	//	Vector3& ndc2 = vertices[i + 2].ndc;
-	//	
-	//	Vector3& n0 = vertices[i + 0].normal;
-	//	Vector3& n1 = vertices[i + 1].normal;
-	//	Vector3& n2 = vertices[i + 2].normal;
+	std::vector<S3D_Rectangle> aabbs;
+	aabbs.resize(vertices.size() / 3);
+	for (size_t i = 0; i < aabbs.size(); i++)
+	{
+		Vector2i min = { 0, 0 };
+		Vector2i max = { renderer->width - 1, renderer->height - 1 };
 
-	//	//Vector4 n = { ndc0.x, ndc0.y, ndc0.z, 1.0f };
-	//	//n *= 0.5f;
-	//	//n += 0.5f;
-	//	//Color c1 = ColorFromNormalized(n);
+		S3D_Rectangle& aabb = aabbs[i];
+		aabb.min = max;
+		aabb.max = min;
 
-	//	n0 = Vector3Clamp(n0, Vector3Zeros, Vector3Ones);
-	//	Vector4 norm = { n0.x, n0.y, n0.z, 1.0f };
-	//	Color c2 = ColorFromNormalized(norm);
+		for (size_t j = 0; j < 3; j++)
+		{
+			S3D_Vertex& v = vertices[i * 3 + j];
+			aabb.min = Vector2iMin(aabb.min, v.screen);
+			aabb.max = Vector2iMax(aabb.max, v.screen);
+		}
 
-	//	S3D_DrawTriangleWireframes(renderer, ndc0, ndc1, ndc2, c2);
-	//}
-}
+		aabb.min = Vector2iMax(min, aabb.min);
+		aabb.max = Vector2iMin(max, aabb.max);
+	}
+
+	for (size_t i = 0; i < vertices.size(); i += 3)
+	{
+		const S3D_Vertex& v0 = vertices[i + 0];
+		const S3D_Vertex& v1 = vertices[i + 1];
+		const S3D_Vertex& v2 = vertices[i + 2];
+
+		const S3D_Rectangle& aabb = aabbs[i / 3];
+		for (int x = aabb.min.x; x <= aabb.max.x; x++)
+		{
+			for (int y = aabb.min.y; y <= aabb.max.y; y++)
+			{
+				Vector3 p = { x, y, 0.0f };
+				Vector3 a = { v0.screen.x, v0.screen.y, 0.0f };
+				Vector3 b = { v1.screen.x, v1.screen.y, 0.0f };
+				Vector3 c = { v2.screen.x, v2.screen.y, 0.0f };
+				Vector3 bc = Vector3Barycenter(p, a, b, c);
+
+				bool low = bc.x < 0.0f || bc.y < 0.0f || bc.z < 0.0f;
+				bool high = bc.x > 1.0f || bc.y > 1.0f || bc.z > 1.0f;
+				if (low || high) continue;
+
+				// Lab 5: Add depth test here!
+
+				Vector3 position = v0.position * bc.x + v1.position * bc.y + v2.position * bc.z;
+				Vector3 normal = v0.position * bc.x + v1.position * bc.y + v2.position * bc.z;
+				position = Vector3Clamp(position, Vector3Zeros, Vector3Ones);
+				normal = Vector3Clamp(normal, Vector3Zeros, Vector3Ones);
+
+				// Makes colors inaccurate but pretty:
+				//normal *= 0.5f;
+				//normal += Vector3Ones * 0.5f;
+
+				//Color color_barycentric = ColorFromNormalized({ bc.x, bc.y, bc.z, 1.0f });
+				//Color color_position = ColorFromNormalized({ position.x, position.y, position.z, 1.0f });
+				Color color_normal = ColorFromNormalized({ normal.x, normal.y, normal.z, 1.0f });
+				S3D_SetPixelColor(renderer->color_buffer, x, y, color_normal);
+			}
+		}
+    }
